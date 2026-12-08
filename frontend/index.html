@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PowerGrid | Electricity Billing &amp; Self-Service Portal</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <div class="app-frame">
+        <!-- Top Navigation & Role Switcher -->
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-mark">⚡</div>
+                <div>
+                    <h1>PowerGrid Utility Portal</h1>
+                    <p>Customer Self-Service &amp; Admin Tariff Management</p>
+                </div>
+            </div>
+
+            <div class="topbar-right">
+                <span id="tariffTicker" class="tariff-ticker" title="Active Admin Tariff">
+                    Tariff: ₹4.50/unit · GST 18%
+                </span>
+
+                <nav class="role-switch" role="tablist">
+                    <button type="button" class="role-btn active" data-module="customer">
+                        Customer Portal
+                    </button>
+                    <button type="button" class="role-btn" data-module="admin">
+                        Admin Console
+                    </button>
+                </nav>
+
+                <button type="button" id="adminLogoutBtn" class="logout-btn hidden">
+                    Logout Admin
+                </button>
+            </div>
+        </header>
+
+        <!-- Global Notification Banner -->
+        <div id="toastBanner" class="toast hidden" role="alert"></div>
+
+        <!-- ===================================================================== -->
+        <!-- MODULE 1: CUSTOMER SELF-SERVICE PORTAL (Public / Consumer Role)       -->
+        <!-- ===================================================================== -->
+        <main id="module-customer" class="workspace-grid">
+            <!-- Left Column: Service Number Search & Consumer Ledger -->
+            <section class="panel">
+                <div class="panel-head">
+                    <div>
+                        <h2>Quick Bill Check &amp; Pay</h2>
+                        <span class="sub-caption">Enter your Service Number to view statements</span>
+                    </div>
+                    <button type="button" id="custDemoBtn" class="link-btn">Try SERV-101</button>
+                </div>
+
+                <form id="custLookupForm" class="form-stack">
+                    <div class="field">
+                        <label for="custServiceInput">Service Connection Number</label>
+                        <div class="search-bar">
+                            <input
+                                type="text"
+                                id="custServiceInput"
+                                placeholder="e.g. SERV-101"
+                                autocomplete="off"
+                                required
+                            />
+                            <button type="submit" class="btn btn-primary">Check Bill</button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Consumer Profile Card -->
+                <div id="custProfileCard" class="profile-box hidden">
+                    <div class="profile-top">
+                        <div>
+                            <div id="custName" class="prof-name">-</div>
+                            <div id="custAddress" class="prof-sub">-</div>
+                        </div>
+                        <span id="custServiceTag" class="service-tag">SERV-101</span>
+                    </div>
+                    <div class="profile-meta">
+                        <span>Category: <strong id="custCategory">-</strong></span>
+                        <span>Mobile: <strong id="custPhone">-</strong></span>
+                        <span>Since: <strong id="custSince">-</strong></span>
+                    </div>
+                </div>
+
+                <!-- Consumer's Bill History (Current + Previous Cycles) -->
+                <div id="custHistorySection" class="history-wrap hidden">
+                    <div class="history-head">
+                        <span>Billing Statements (Click to inspect)</span>
+                        <span id="custBillCount" class="sub-caption">0 bills</span>
+                    </div>
+                    <div id="custBillList" class="history-list"></div>
+                </div>
+            </section>
+
+            <!-- Right Column: Selected Bill Statement / Consolidated Lock / Payment / Receipt -->
+            <section class="panel right-panel">
+                <div id="cust-empty" class="empty-state">
+                    <div class="empty-icon">⚡</div>
+                    <h3>Check Your Electricity Bill</h3>
+                    <p>Enter your Service Number on the left to inspect your current charges, view past bills, or pay online.</p>
+                </div>
+
+                <!-- Statement View -->
+                <div id="cust-bill" class="pane hidden">
+                    <div class="panel-head">
+                        <div>
+                            <h2 id="stmtTitle">Electricity Bill Statement</h2>
+                            <span id="stmtSubtitle" class="sub-caption">-</span>
+                        </div>
+                        <span id="stmtBadge" class="status-pill unpaid">UNPAID</span>
+                    </div>
+
+                    <div id="stmtLedger" class="ledger"></div>
+
+                    <!-- Note displayed when viewing an older unpaid bill after a newer bill exists -->
+                    <div id="lockedBillNote" class="lock-notice hidden">
+                        <strong>Payment Locked on Previous Bill:</strong>
+                        <span id="lockedBillNoteText"></span>
+                        <button type="button" id="jumpToLatestBtn" class="btn btn-primary btn-sm">
+                            Go to Current Consolidated Bill →
+                        </button>
+                    </div>
+
+                    <!-- Payment Controls (Shown only for the latest unpaid bill) -->
+                    <div id="paymentControls" class="pay-controls hidden">
+                        <div class="pay-mode-row">
+                            <label for="paymentModeSelect">Payment Method</label>
+                            <select id="paymentModeSelect">
+                                <option value="UPI / Instant QR">UPI / Instant QR</option>
+                                <option value="Net Banking">Net Banking</option>
+                                <option value="Debit / Credit Card">Debit / Credit Card</option>
+                            </select>
+                        </div>
+                        <button type="button" id="custPayBtn" class="btn btn-accent">Pay Complete Bill</button>
+                    </div>
+
+                    <div class="btn-group">
+                        <button type="button" id="custReceiptBtn" class="btn btn-primary hidden">
+                            View Tax Receipt
+                        </button>
+                        <button type="button" id="custClearBtn" class="btn btn-subtle">Close</button>
+                    </div>
+                </div>
+
+                <!-- Payment Confirmation View -->
+                <div id="cust-success" class="pane hidden">
+                    <div class="success-card">
+                        <div class="success-badge">✓</div>
+                        <h2>Payment Successful</h2>
+                        <p>Your electricity dues have been settled.</p>
+                    </div>
+                    <div id="custSuccessLedger" class="ledger"></div>
+                    <div class="btn-group">
+                        <button type="button" id="custSuccessReceiptBtn" class="btn btn-primary">Open Tax Invoice</button>
+                        <button type="button" id="custBackToStmtBtn" class="btn btn-subtle">Back to Statement</button>
+                    </div>
+                </div>
+
+                <!-- Printable Tax Invoice View -->
+                <div id="cust-invoice" class="pane hidden">
+                    <div class="receipt-box">
+                        <div class="receipt-header">
+                            <h2>POWERGRID TAX INVOICE</h2>
+                            <p>Official Computer-Generated Electricity Receipt</p>
+                        </div>
+                        <div id="custReceiptLedger" class="receipt-rows"></div>
+                        <div class="receipt-footer">
+                            Thank you for your payment. Valid as an official tax receipt.
+                        </div>
+                    </div>
+                    <div class="btn-group no-print">
+                        <button type="button" id="custPrintBtn" class="btn btn-primary">Print / Save PDF</button>
+                        <button type="button" id="custCloseInvoiceBtn" class="btn btn-subtle">Back to Statement</button>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- ===================================================================== -->
+        <!-- MODULE 2: ADMIN CONSOLE (Role-Based Access Control Protected)         -->
+        <!-- ===================================================================== -->
+        <section id="module-admin" class="admin-shell hidden">
+            <!-- Admin Login Gate -->
+            <div id="admin-login-gate" class="login-gate">
+                <div class="login-card">
+                    <div class="login-icon">🔒</div>
+                    <h2>Admin Console Access</h2>
+                    <p>Sign in with your administrator credentials to configure tariffs, onboard consumers, and generate bills.</p>
+
+                    <form id="adminLoginForm" class="form-stack">
+                        <div class="field">
+                            <label for="adminUser">Admin Username</label>
+                            <input type="text" id="adminUser" value="admin" required />
+                        </div>
+                        <div class="field">
+                            <label for="adminPass">Password</label>
+                            <input type="password" id="adminPass" value="admin123" required />
+                        </div>
+                        <button type="submit" class="btn btn-primary">Sign In as Admin</button>
+                    </form>
+                    <div class="login-hint">Default credentials: <strong>admin</strong> / <strong>admin123</strong></div>
+                </div>
+            </div>
+
+            <!-- Authenticated Admin Workspace -->
+            <div id="admin-workspace" class="admin-workspace hidden">
+                <!-- KPI Summary Strip -->
+                <div class="kpi-strip">
+                    <div class="kpi-card">
+                        <span>Total Consumers</span>
+                        <strong id="kpiConsumers">0</strong>
+                    </div>
+                    <div class="kpi-card">
+                        <span>Units Billed</span>
+                        <strong id="kpiUnits">0 kWh</strong>
+                    </div>
+                    <div class="kpi-card">
+                        <span>Collected Revenue</span>
+                        <strong id="kpiCollected">₹0.00</strong>
+                    </div>
+                    <div class="kpi-card">
+                        <span>Pending Dues</span>
+                        <strong id="kpiPending">₹0.00</strong>
+                    </div>
+                </div>
+
+                <!-- Admin Sub-Navigation -->
+                <div class="admin-subnav">
+                    <button type="button" class="subtab-btn active" data-admintab="billing">
+                        1. Generate Monthly Bill
+                    </button>
+                    <button type="button" class="subtab-btn" data-admintab="tariff">
+                        2. Tariff &amp; Tax Settings
+                    </button>
+                    <button type="button" class="subtab-btn" data-admintab="consumers">
+                        3. Consumer Onboarding &amp; Directory
+                    </button>
+                </div>
+
+                <!-- Sub-Tab 1: Admin Bill Generation -->
+                <div id="admintab-billing" class="workspace-grid">
+                    <div class="panel">
+                        <div class="panel-head">
+                            <h2>Generate Consumer Bill</h2>
+                            <button type="button" id="admDemoBtn" class="link-btn">Load SERV-101</button>
+                        </div>
+
+                        <form id="admLookupForm" class="form-stack">
+                            <div class="field">
+                                <label for="admServiceInput">Select or Enter Service Number</label>
+                                <div class="search-bar">
+                                    <input
+                                        type="text"
+                                        id="admServiceInput"
+                                        placeholder="e.g. SERV-101"
+                                        autocomplete="off"
+                                        required
+                                    />
+                                    <button type="submit" class="btn btn-primary">Fetch</button>
+                                </div>
+                            </div>
+                        </form>
+
+                        <div id="admConsumerBanner" class="profile-box hidden">
+                            <div class="profile-top">
+                                <div>
+                                    <div id="admProfName" class="prof-name">-</div>
+                                    <div id="admProfAddr" class="prof-sub">-</div>
+                                </div>
+                                <span id="admProfTag" class="service-tag">-</span>
+                            </div>
+                            <div id="admUnpaidWarning" class="warn-strip hidden"></div>
+                        </div>
+
+                        <form id="admGenerateForm" class="form-stack hidden">
+                            <div class="two-col-inputs">
+                                <div class="field">
+                                    <label for="admBillingMonth">Billing Cycle</label>
+                                    <input type="text" id="admBillingMonth" required />
+                                </div>
+                                <div class="field">
+                                    <label for="admUnitsInput">Units Consumed (kWh)</label>
+                                    <input type="number" id="admUnitsInput" min="0" value="120" required />
+                                </div>
+                            </div>
+
+                            <div class="calc-summary">
+                                <div class="calc-row">
+                                    <span>Energy Charge (<span id="admRateDisplay">₹4.50</span>/unit)</span>
+                                    <span>₹<span id="admEstEnergy">540.00</span></span>
+                                </div>
+                                <div class="calc-row">
+                                    <span>Fixed Meter Charge</span>
+                                    <span>₹<span id="admEstFixed">50.00</span></span>
+                                </div>
+                                <div class="calc-row">
+                                    <span>GST (<span id="admGstDisplay">18</span>%)</span>
+                                    <span>₹<span id="admEstGst">106.20</span></span>
+                                </div>
+                                <div class="calc-row">
+                                    <span>Carry-Forward Unpaid Due</span>
+                                    <span>₹<span id="admEstPrevDue">0.00</span></span>
+                                </div>
+                                <div class="calc-row total">
+                                    <span>New Total Bill Amount</span>
+                                    <strong>₹<span id="admEstTotal">696.20</span></strong>
+                                </div>
+                            </div>
+
+                            <button type="submit" class="btn btn-accent">Generate &amp; Publish Bill</button>
+                        </form>
+                    </div>
+
+                    <div class="panel right-panel">
+                        <div class="panel-head">
+                            <h2>Consumer Bill Ledger</h2>
+                            <span id="admHistoryCount" class="sub-caption">No consumer loaded</span>
+                        </div>
+                        <div id="admLedgerList" class="directory-grid">
+                            <div class="empty-state">
+                                <div class="empty-icon">📋</div>
+                                <h3>Fetch a Consumer Account</h3>
+                                <p>Enter a Service Number on the left to inspect prior bills and generate the next billing cycle.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sub-Tab 2: Admin Tariff Configuration -->
+                <div id="admintab-tariff" class="workspace-grid hidden">
+                    <div class="panel">
+                        <div class="panel-head">
+                            <h2>Configure Tariff &amp; Surcharges</h2>
+                            <span class="sub-caption">Applies to all newly generated bills</span>
+                        </div>
+
+                        <form id="tariffForm" class="form-stack">
+                            <div class="two-col-inputs">
+                                <div class="field">
+                                    <label for="cfgRate">Energy Rate per Unit (₹ / kWh)</label>
+                                    <input type="number" id="cfgRate" step="0.01" min="0.10" required />
+                                </div>
+                                <div class="field">
+                                    <label for="cfgFixed">Fixed Meter Charge (₹)</label>
+                                    <input type="number" id="cfgFixed" step="0.01" min="0" required />
+                                </div>
+                            </div>
+
+                            <div class="two-col-inputs">
+                                <div class="field">
+                                    <label for="cfgGst">GST Percentage (%)</label>
+                                    <input type="number" id="cfgGst" step="0.1" min="0" max="50" required />
+                                </div>
+                                <div class="field">
+                                    <label for="cfgPenalty">Overdue Late Penalty (%)</label>
+                                    <input type="number" id="cfgPenalty" step="0.1" min="0" max="100" required />
+                                </div>
+                            </div>
+
+                            <button type="submit" class="btn btn-primary">Save Tariff Configuration</button>
+                        </form>
+                    </div>
+
+                    <div class="panel right-panel">
+                        <div class="panel-head">
+                            <h2>How Billing Rules Work</h2>
+                        </div>
+                        <div class="ledger">
+                            <div class="ledger-row">
+                                <span>1. Energy Charge</span>
+                                <strong>Units × Rate/Unit</strong>
+                            </div>
+                            <div class="ledger-row">
+                                <span>2. Base Amount</span>
+                                <strong>Energy + Fixed Charge</strong>
+                            </div>
+                            <div class="ledger-row">
+                                <span>3. Tax Calculation</span>
+                                <strong>Base × GST %</strong>
+                            </div>
+                            <div class="ledger-row">
+                                <span>4. Unpaid Carry-Forward</span>
+                                <strong>Auto-added to New Bill</strong>
+                            </div>
+                            <div class="ledger-row">
+                                <span>5. Previous Bill Lock</span>
+                                <strong>Pay disabled; directs to Current Bill</strong>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sub-Tab 3: Consumer Onboarding & Directory -->
+                <div id="admintab-consumers" class="workspace-grid hidden">
+                    <div class="panel">
+                        <div class="panel-head">
+                            <h2>Register New Consumer</h2>
+                            <span class="sub-caption">Auto-generates SERV-XXX ID</span>
+                        </div>
+
+                        <form id="admRegisterForm" class="form-stack">
+                            <div class="two-col-inputs">
+                                <div class="field">
+                                    <label for="regName">Full Name</label>
+                                    <input type="text" id="regName" placeholder="e.g. Ananya Sharma" required />
+                                </div>
+                                <div class="field">
+                                    <label for="regPhone">Mobile Number</label>
+                                    <input type="text" id="regPhone" maxlength="15" placeholder="9876543210" required />
+                                </div>
+                            </div>
+
+                            <div class="two-col-inputs">
+                                <div class="field">
+                                    <label for="regAadhar">12-Digit Aadhaar</label>
+                                    <input
+                                        type="text"
+                                        id="regAadhar"
+                                        maxlength="12"
+                                        pattern="\d{12}"
+                                        inputmode="numeric"
+                                        placeholder="123456789012"
+                                        required
+                                    />
+                                </div>
+                                <div class="field">
+                                    <label for="regCategory">Supply Category</label>
+                                    <select id="regCategory">
+                                        <option value="Domestic LT-1">Domestic LT-1</option>
+                                        <option value="Commercial LT-2">Commercial LT-2</option>
+                                        <option value="Industrial LT-3">Industrial LT-3</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="field">
+                                <label for="regAddress">Installation Address</label>
+                                <input type="text" id="regAddress" placeholder="Plot/House No, Area, City" required />
+                            </div>
+
+                            <button type="submit" class="btn btn-primary">Create Consumer Connection</button>
+                        </form>
+                    </div>
+
+                    <div class="panel right-panel">
+                        <div class="panel-head">
+                            <h2>All Registered Consumers</h2>
+                            <span id="admConsumerCount" class="sub-caption">0 accounts</span>
+                        </div>
+                        <div id="admConsumerDirectory" class="directory-grid"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
