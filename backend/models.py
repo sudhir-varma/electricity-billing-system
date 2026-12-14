@@ -71,18 +71,15 @@ class Bill(Base):
     curr_reading = Column(Integer, default=0, nullable=False)
     units_consumed = Column(Integer, default=0, nullable=False)
 
-    # Tariff snapshot locked at bill generation time
     rate_per_unit = Column(Numeric(8, 2), default=Decimal("4.50"), nullable=False)
     fixed_charge = Column(Numeric(8, 2), default=Decimal("50.00"), nullable=False)
     base_amount = Column(Numeric(10, 2), default=Decimal("0.00"), nullable=False)
     gst_amount = Column(Numeric(10, 2), default=Decimal("0.00"), nullable=False)
 
-    # Unpaid balance carry-forward and overdue penalty
     previous_due = Column(Numeric(10, 2), default=Decimal("0.00"), nullable=False)
     penalty_amount = Column(Numeric(10, 2), default=Decimal("0.00"), nullable=False)
     total_amount = Column(Numeric(10, 2), default=Decimal("0.00"), nullable=False)
 
-    # Dates and payment tracking
     issue_date = Column(Date, default=datetime.date.today, nullable=False)
     due_date = Column(Date, nullable=False)
     status = Column(String(20), default="Unpaid", nullable=False)
@@ -104,7 +101,6 @@ class Bill(Base):
         self.base_amount = (energy_charge + self.fixed_charge).quantize(Decimal("0.01"))
         self.gst_amount = (self.base_amount * gst_rate).quantize(Decimal("0.01"))
 
-        # Check if this consumer has an older unpaid bill to carry forward
         query = db.query(Bill).filter(Bill.consumer_id == self.consumer_id)
         if self.id is not None:
             query = query.filter(Bill.id != self.id)

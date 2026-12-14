@@ -1,5 +1,4 @@
 (() => {
-    // Automatically point to FastAPI at port 8000 if opened via file:// or another dev port (e.g. 5500)
     const isDirectBackend =
         window.location.protocol.startsWith("http") &&
         (window.location.port === "8000" || window.location.port === "");
@@ -13,29 +12,46 @@
             gst_percent: 18.0,
             penalty_percent: 20.0,
         },
-        // Customer Module State
         custConsumer: null,
         custBills: [],
         custSelectedBill: null,
-        // Admin Module State
         admConsumer: null,
         admBills: [],
     };
 
     const $ = (id) => document.getElementById(id);
 
-    /**
-     * Displays a status toast banner across the top of the portal.
-     */
+    const PILL_CLASSES = {
+        paid: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        settled: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        unpaid: "bg-red-50 text-red-700 border-red-200",
+        locked: "bg-amber-50 text-amber-800 border-amber-300",
+    };
+
+    function getStatusPillHTML(status, canPayDirectly = true) {
+        let key = status.toLowerCase();
+        let label = status.toUpperCase();
+        if (status === "Unpaid" && !canPayDirectly) {
+            key = "locked";
+            label = "CARRIED FORWARD";
+        }
+        const cls = PILL_CLASSES[key] || PILL_CLASSES.unpaid;
+        return `<span class="inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${cls}">${label}</span>`;
+    }
+
     function notify(message, type = "error") {
         const banner = $("toastBanner");
         banner.textContent = message;
-        banner.className = `toast ${type}`;
+        const tone =
+            type === "success"
+                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                : "bg-red-50 text-red-700 border-red-200";
+        banner.className = `no-print px-5 py-2 text-xs sm:text-sm font-semibold text-center border-b ${tone}`;
     }
 
     function clearNotify() {
         const banner = $("toastBanner");
-        banner.className = "toast hidden";
+        banner.className = "no-print hidden";
         banner.textContent = "";
     }
 
@@ -48,15 +64,24 @@
         return new Date(isoStr).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
     }
 
-    function buildLedgerHTML(rows) {
+    function buildLedgerHTML(rows, compact = false) {
+        const pad = compact ? "py-1 text-xs" : "py-2 text-xs sm:text-sm";
         return rows
-            .map(([label, value, cls = ""]) => `<div class="ledger-row ${cls}"><span>${label}</span><strong>${value}</strong></div>`)
+            .map(([label, value, variant = ""]) => {
+                let rowStyle = `${pad} flex items-center justify-between gap-3`;
+                let valStyle = "font-semibold text-slate-900";
+                if (variant === "danger") {
+                    rowStyle += " text-red-700";
+                    valStyle = "font-bold text-red-700";
+                } else if (variant === "grand") {
+                    rowStyle += " border-t-2 border-slate-200 pt-2.5 mt-0.5 text-sm sm:text-base";
+                    valStyle = "font-bold text-navy";
+                }
+                return `<div class="${rowStyle}"><span class="text-slate-600">${label}</span><strong class="${valStyle}">${value}</strong></div>`;
+            })
             .join("");
     }
 
-    /**
-     * Unified HTTP client that attaches the Admin Bearer token when available.
-     */
     async function apiFetch(path, options = {}, useAdminAuth = false) {
         const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
         if (useAdminAuth && state.adminToken) {
@@ -78,16 +103,12 @@
         return data;
     }
 
-    /**
-     * Loads the active tariff settings from the backend and updates the header ticker.
-     */
     async function syncActiveTariff() {
         try {
             const cfg = await apiFetch("/api/tariff");
             state.tariff = cfg;
             $("tariffTicker").textContent = `Tariff: ₹${Number(cfg.rate_per_unit).toFixed(2)}/unit · GST ${Number(cfg.gst_percent)}%`;
 
-            // Populate Admin Tariff Form
             $("cfgRate").value = Number(cfg.rate_per_unit).toFixed(2);
             $("cfgFixed").value = Number(cfg.fixed_charge).toFixed(2);
             $("cfgGst").value = Number(cfg.gst_percent).toFixed(1);
@@ -105,7 +126,10 @@
     function switchTopModule(moduleName) {
         clearNotify();
         document.querySelectorAll(".role-btn").forEach((btn) => {
-            btn.classList.toggle("active", btn.dataset.module === moduleName);
+            const isActive = btn.dataset.module === moduleName;
+            btn.className = isActive
+                ? "role-btn px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md transition bg-white text-navy shadow-sm"
+                : "role-btn px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-md transition text-slate-300 hover:text-white";
         });
         $("module-customer").classList.toggle("hidden", moduleName !== "customer");
         $("module-admin").classList.toggle("hidden", moduleName !== "admin");
@@ -176,9 +200,6 @@
         });
     }
 
-    /**
-     * Fetches consumer profile and billing statements by Service Number.
-     */
     async function customerLookup(e) {
         if (e) e.preventDefault();
         const serviceNo = $("custServiceInput").value.trim().toUpperCase();
@@ -223,9 +244,6 @@
         }
     }
 
-    /**
-     * Renders the consumer's bill list, flagging older unpaid bills whose payment is locked.
-     */
     function renderCustomerBillList() {
         const listEl = $("custBillList");
         $("custBillCount").textContent = `${state.custBills.length} statement${state.custBills.length === 1 ? "" : "s"}`;
@@ -238,24 +256,20 @@
         $("custHistorySection").classList.remove("hidden");
         listEl.innerHTML = state.custBills
             .map((b) => {
-                const activeCls = state.custSelectedBill && state.custSelectedBill.id === b.id ? "active" : "";
-                let pillClass = b.status.toLowerCase();
-                let pillLabel = b.status.toUpperCase();
-
-                if (b.status === "Unpaid" && !b.can_pay_directly) {
-                    pillClass = "locked";
-                    pillLabel = "CARRIED FORWARD";
-                }
+                const isSelected = state.custSelectedBill && state.custSelectedBill.id === b.id;
+                const cardCls = isSelected
+                    ? "border-cobalt bg-blue-50/70 ring-1 ring-cobalt/20"
+                    : "border-slate-200 bg-white hover:border-cobalt hover:bg-blue-50/40";
 
                 return `
-                    <div class="history-item ${activeCls}" data-bill-id="${b.id}">
+                    <div data-bill-id="${b.id}" class="history-item flex items-center justify-between gap-2.5 px-3 py-2.5 border rounded-xl cursor-pointer transition ${cardCls}">
                         <div>
-                            <div class="dir-title">${b.billing_month} (${b.bill_number})</div>
-                            <div class="dir-sub">${b.units_consumed} kWh · Due ${b.due_date}</div>
+                            <div class="text-xs sm:text-sm font-bold text-navy">${b.billing_month} (${b.bill_number})</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">${b.units_consumed} kWh · Due ${b.due_date}</div>
                         </div>
-                        <div style="text-align:right">
-                            <div class="dir-title">${formatCurrency(b.total_amount)}</div>
-                            <span class="status-pill ${pillClass}">${pillLabel}</span>
+                        <div class="text-right shrink-0">
+                            <div class="text-xs sm:text-sm font-bold text-navy mb-0.5">${formatCurrency(b.total_amount)}</div>
+                            ${getStatusPillHTML(b.status, b.can_pay_directly)}
                         </div>
                     </div>
                 `;
@@ -270,9 +284,6 @@
         });
     }
 
-    /**
-     * Displays the selected bill statement and enforces the payment lock on older unpaid bills.
-     */
     function selectCustomerBill(bill) {
         state.custSelectedBill = bill;
         renderCustomerBillList();
@@ -283,10 +294,13 @@
         const badge = $("stmtBadge");
         if (bill.status === "Unpaid" && !bill.can_pay_directly) {
             badge.textContent = "CARRIED FORWARD";
-            badge.className = "status-pill locked";
+            badge.className = "text-[11px] font-bold px-3 py-1 rounded-full border bg-amber-50 text-amber-800 border-amber-300";
+        } else if (bill.status === "Unpaid") {
+            badge.textContent = "UNPAID";
+            badge.className = "text-[11px] font-bold px-3 py-1 rounded-full border bg-red-50 text-red-700 border-red-200";
         } else {
             badge.textContent = bill.status.toUpperCase();
-            badge.className = `status-pill ${bill.status.toLowerCase()}`;
+            badge.className = "text-[11px] font-bold px-3 py-1 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200";
         }
 
         const rows = [
@@ -308,7 +322,6 @@
 
         $("stmtLedger").innerHTML = buildLedgerHTML(rows);
 
-        // Enforce rule: if previous bill is unpaid after a new bill is generated, hide Pay and show note
         const lockBox = $("lockedBillNote");
         const payBox = $("paymentControls");
         const receiptBtn = $("custReceiptBtn");
@@ -334,9 +347,6 @@
         showCustomerPane("cust-bill");
     }
 
-    /**
-     * Settles the current bill (and any consolidated prior unpaid bills) for the customer.
-     */
     async function handleCustomerPayment() {
         const bill = state.custSelectedBill;
         if (!bill || !bill.can_pay_directly) return;
@@ -348,7 +358,6 @@
                 body: JSON.stringify({ payment_mode: $("paymentModeSelect").value }),
             });
 
-            // Re-fetch consumer bills so consolidated older bills reflect "Settled"
             await customerLookup();
 
             $("custSuccessLedger").innerHTML = buildLedgerHTML([
@@ -368,40 +377,52 @@
         const bill = state.custSelectedBill;
         if (!bill) return;
 
-        const top = buildLedgerHTML([
-            ["Service Number", bill.consumer.service_number],
-            ["Consumer Name", bill.consumer.consumer_name],
-            ["Category", bill.consumer.meter_category],
-            ["Bill Number", bill.bill_number],
-            ["Billing Cycle", bill.billing_month],
-            ["Units Consumed", `${bill.units_consumed} kWh`],
-        ]);
-        const charges = buildLedgerHTML([
-            ["Base Charge (incl. Fixed)", formatCurrency(bill.base_amount)],
-            ["GST", formatCurrency(bill.gst_amount)],
-            ["Previous Unpaid Carried Forward", formatCurrency(bill.previous_due)],
-            ["Overdue Penalty", formatCurrency(bill.penalty_amount)],
-        ]);
-        const footer = buildLedgerHTML([
-            ["Total Amount", formatCurrency(bill.total_amount), "grand"],
-            ["Status", bill.status.toUpperCase()],
-            ["Payment Mode", bill.payment_mode || "-"],
-            ["Transaction ID", bill.transaction_id || "-"],
-            ["Date & Time", formatDateTime(bill.payment_date)],
-        ]);
+        const top = buildLedgerHTML(
+            [
+                ["Service Number", bill.consumer.service_number],
+                ["Consumer Name", bill.consumer.consumer_name],
+                ["Category", bill.consumer.meter_category],
+                ["Bill Number", bill.bill_number],
+                ["Billing Cycle", bill.billing_month],
+                ["Units Consumed", `${bill.units_consumed} kWh`],
+            ],
+            true
+        );
+        const charges = buildLedgerHTML(
+            [
+                ["Base Charge (incl. Fixed)", formatCurrency(bill.base_amount)],
+                ["GST", formatCurrency(bill.gst_amount)],
+                ["Previous Unpaid Carried Forward", formatCurrency(bill.previous_due)],
+                ["Overdue Penalty", formatCurrency(bill.penalty_amount)],
+            ],
+            true
+        );
+        const footer = buildLedgerHTML(
+            [
+                ["Total Amount", formatCurrency(bill.total_amount), "grand"],
+                ["Status", bill.status.toUpperCase()],
+                ["Payment Mode", bill.payment_mode || "-"],
+                ["Transaction ID", bill.transaction_id || "-"],
+                ["Date & Time", formatDateTime(bill.payment_date)],
+            ],
+            true
+        );
 
-        $("custReceiptLedger").innerHTML = `${top}<div class="receipt-divider"></div>${charges}<div class="receipt-divider"></div>${footer}`;
+        $("custReceiptLedger").innerHTML = `${top}<div class="border-t border-dashed border-navy my-2"></div>${charges}<div class="border-t border-dashed border-navy my-2"></div>${footer}`;
         showCustomerPane("cust-invoice");
     }
 
     // =========================================================================
-    // MODULE 2: ADMIN CONSOLE (Tariff, Bill Generation, Consumer Onboarding)
+    // MODULE 2: ADMIN CONSOLE
     // =========================================================================
 
     function switchAdminSubtab(subtab) {
         clearNotify();
         document.querySelectorAll(".subtab-btn").forEach((btn) => {
-            btn.classList.toggle("active", btn.dataset.admintab === subtab);
+            const active = btn.dataset.admintab === subtab;
+            btn.className = active
+                ? "subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition bg-cobalt text-white border-cobalt"
+                : "subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition bg-slate-50 text-navy border-slate-200 hover:bg-slate-100";
         });
         ["billing", "tariff", "consumers"].forEach((name) => {
             $(`admintab-${name}`).classList.toggle("hidden", name !== subtab);
@@ -502,7 +523,6 @@
                 warnEl.classList.add("hidden");
             }
 
-            // Default billing month label
             const nextLabel = new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
             if (!$("admBillingMonth").value) {
                 $("admBillingMonth").value = nextLabel;
@@ -521,27 +541,25 @@
         $("admHistoryCount").textContent = `${state.admBills.length} bill${state.admBills.length === 1 ? "" : "s"}`;
 
         if (!state.admBills.length) {
-            container.innerHTML = `<div class="empty-state"><p>No bills generated for this consumer yet.</p></div>`;
+            container.innerHTML = `<div class="m-auto text-center text-xs text-slate-500 py-8"><p>No bills generated for this consumer yet.</p></div>`;
             return;
         }
 
         container.innerHTML = state.admBills
-            .map((b) => {
-                const pillClass = b.status === "Unpaid" && !b.can_pay_directly ? "locked" : b.status.toLowerCase();
-                const pillText = b.status === "Unpaid" && !b.can_pay_directly ? "CARRIED FORWARD" : b.status.toUpperCase();
-                return `
-                    <div class="dir-card">
+            .map(
+                (b) => `
+                    <div class="flex items-center justify-between gap-2.5 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl">
                         <div>
-                            <div class="dir-title">${b.billing_month} · ${b.bill_number}</div>
-                            <div class="dir-sub">${b.units_consumed} kWh @ ₹${Number(b.rate_per_unit).toFixed(2)}/unit · Prev Due: ${formatCurrency(b.previous_due)}</div>
+                            <div class="text-xs sm:text-sm font-bold text-navy">${b.billing_month} · ${b.bill_number}</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">${b.units_consumed} kWh @ ₹${Number(b.rate_per_unit).toFixed(2)}/unit · Prev Due: ${formatCurrency(b.previous_due)}</div>
                         </div>
-                        <div style="text-align:right">
-                            <div class="dir-title">${formatCurrency(b.total_amount)}</div>
-                            <span class="status-pill ${pillClass}">${pillText}</span>
+                        <div class="text-right shrink-0">
+                            <div class="text-xs sm:text-sm font-bold text-navy mb-0.5">${formatCurrency(b.total_amount)}</div>
+                            ${getStatusPillHTML(b.status, b.can_pay_directly)}
                         </div>
                     </div>
-                `;
-            })
+                `
+            )
             .join("");
     }
 
@@ -579,12 +597,12 @@
             $("admConsumerDirectory").innerHTML = consumers
                 .map(
                     (c) => `
-                    <div class="dir-card" data-service="${c.service_number}">
+                    <div data-service="${c.service_number}" class="dir-card flex items-center justify-between gap-2.5 px-3.5 py-2.5 bg-white border border-slate-200 hover:border-cobalt hover:bg-blue-50/40 rounded-xl cursor-pointer transition">
                         <div>
-                            <div class="dir-title">${c.consumer_name} · ${c.meter_category}</div>
-                            <div class="dir-sub">${c.address} · Mobile: ${c.phone_number}</div>
+                            <div class="text-xs sm:text-sm font-bold text-navy">${c.consumer_name} · ${c.meter_category}</div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">${c.address} · Mobile: ${c.phone_number}</div>
                         </div>
-                        <span class="service-tag">${c.service_number}</span>
+                        <span class="bg-navy text-white text-[11px] font-bold px-2.5 py-1 rounded-md shrink-0">${c.service_number}</span>
                     </div>
                 `
                 )
@@ -639,7 +657,6 @@
     $("adminLogoutBtn").addEventListener("click", () => logoutAdmin(true));
     $("adminLoginForm").addEventListener("submit", handleAdminLogin);
 
-    // Customer Portal Events
     $("custLookupForm").addEventListener("submit", customerLookup);
     $("custDemoBtn").addEventListener("click", () => {
         $("custServiceInput").value = "SERV-101";
@@ -666,7 +683,6 @@
         showCustomerPane("cust-empty");
     });
 
-    // Admin Console Events
     document.querySelectorAll(".subtab-btn").forEach((btn) => {
         btn.addEventListener("click", () => switchAdminSubtab(btn.dataset.admintab));
     });
@@ -680,6 +696,5 @@
     $("tariffForm").addEventListener("submit", handleSaveTariff);
     $("admRegisterForm").addEventListener("submit", handleAdminRegisterConsumer);
 
-    // Boot
     syncActiveTariff();
 })();

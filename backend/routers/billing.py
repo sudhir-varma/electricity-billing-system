@@ -2,7 +2,6 @@ import datetime
 import uuid
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from auth import ADMIN_PASSWORD, ADMIN_USERNAME, create_access_token, require_admin
@@ -47,10 +46,6 @@ def serialize_bill(bill: Bill, latest_bill_id: int | None) -> BillOut:
     return out
 
 
-# ==============================================================================
-# AUTHENTICATION & ROLE-BASED ACCESS CONTROL ENDPOINTS
-# ==============================================================================
-
 @router.post("/auth/login", response_model=AdminLoginResponse)
 def admin_login(payload: AdminLoginRequest):
     """Authenticates an Admin user and returns a signed Bearer token."""
@@ -68,10 +63,6 @@ def verify_admin_session(claims: dict = Depends(require_admin)):
     """Confirms whether the stored admin Bearer token is still valid."""
     return {"authenticated": True, "username": claims["sub"], "role": claims["role"]}
 
-
-# ==============================================================================
-# PUBLIC & CUSTOMER PORTAL ENDPOINTS (No Admin Login Required)
-# ==============================================================================
 
 @router.get("/tariff", response_model=TariffConfigOut)
 def get_active_tariff(db: Session = Depends(get_db)):
@@ -130,7 +121,6 @@ def pay_bill(
     )
     latest_id = latest_bill.id if latest_bill else bill.id
 
-    # Enforce rule: older unpaid bills cannot be paid separately once a newer bill exists
     if bill.status == "Unpaid" and bill.id != latest_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -148,7 +138,6 @@ def pay_bill(
         bill.transaction_id = txn_id
         bill.payment_date = now
 
-        # Mark any earlier unpaid bills that were consolidated into this bill as Settled
         older_unpaid = (
             db.query(Bill)
             .filter(
@@ -169,10 +158,6 @@ def pay_bill(
 
     return serialize_bill(bill, latest_id)
 
-
-# ==============================================================================
-# ADMIN-ONLY OPERATIONS (Protected by require_admin RBAC dependency)
-# ==============================================================================
 
 @router.put("/admin/tariff", response_model=TariffConfigOut)
 def update_tariff_settings(
@@ -209,7 +194,6 @@ def get_admin_dashboard_stats(
         Decimal("0.00"),
     )
 
-    # Pending dues equals the total_amount of each consumer's latest unpaid bill (already consolidated)
     pending_dues = Decimal("0.00")
     for consumer in db.query(Consumer).all():
         latest = (

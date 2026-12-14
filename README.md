@@ -1,6 +1,6 @@
-# PowerGrid Electricity Billing & Payment Portal (Role-Based FastAPI + Frontend)
+# PowerGrid Electricity Billing & Payment Portal (Tailwind CSS + Role-Based FastAPI)
 
-A complete, modular electricity billing & payment portal with **Role-Based Access Control (RBAC)** separating the **Customer Self-Service Portal** and the **Admin Operations Console**.
+A complete, modular electricity billing & payment portal built with **Tailwind CSS** on the frontend and **Role-Based Access Control (RBAC)** FastAPI on the backend, separating the **Customer Self-Service Portal** and the **Admin Operations Console**.
 
 ## Key Features
 
@@ -12,9 +12,9 @@ A complete, modular electricity billing & payment portal with **Role-Based Acces
 - **Instant Online Payment & Tax Invoice:** Pay via UPI / NetBanking / Card simulation and download/print the official tax receipt.
 
 ### 2. Admin Console (Authenticated Admin Role)
-- **Configurable Tariff & Billing Rules (`SystemSettings`):** Admins update the **Rate per Unit (₹/kWh)**, **GST Percentage**, **Fixed Meter Charge**, and **Overdue Late Penalty (%)** directly from the backend/UI, immediately affecting all newly generated bills.
+- **Configurable Tariff & Billing Rules (`TariffConfig`):** Admins update the **Rate per Unit (₹/kWh)**, **GST Percentage**, **Fixed Meter Charge**, and **Overdue Late Penalty (%)** directly from the backend/UI, immediately affecting all newly generated bills.
 - **Consumer Onboarding & Directory:** Register new consumers (`SERV-102`, etc.) with 12-digit Aadhaar validation and inspect consumer accounts.
-- **Meter Reading & Bill Generation:** Enter meter readings (Previous & Current kWh or direct units) to generate itemized monthly statements.
+- **Meter Reading & Bill Generation:** Enter units consumed to generate itemized monthly statements with live tariff and carry-forward preview.
 - **Revenue & Collection Dashboard:** Real-time metrics for total consumers, units billed, collected revenue, and pending dues.
 
 ## Demo Credentials

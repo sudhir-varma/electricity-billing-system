@@ -1,6 +1,10 @@
+venv/
 .venv/
-backend/.env
-__pycache__
+env/
+__pycache__/
 *.py[cod]
 *.db
 *.sqlite3
+.env
+.vscode/
+.idea/
